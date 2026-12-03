@@ -2,51 +2,154 @@
 
 require "bundler/setup"
 require "dotenv/load"
-require "fileutils"
+require "date"
 require "optparse"
+
 require_relative "../lib/weekly_hours_reminder"
 
-ENV["TZ"] = ENV.fetch("TIMEZONE", "Europe/Amsterdam")
+module WeeklyHoursReminder
+  class Command
+    def initialize(environment: ENV, output: $stdout, error: $stderr)
+      @environment = environment
+      @output = output
+      @error = error
+    end
 
-options = {}
-OptionParser.new do |parser|
-  parser.banner = "Usage: bundle exec ruby bin/send_weekly_reminders [--week-start YYYY-MM-DD]"
-  parser.on("--week-start DATE", "Check the week starting on this Monday") { |date| options[:week_start] = Date.iso8601(date) }
-end.parse!
+    def run(arguments)
+      options = parse_options(arguments)
 
-week_start = options[:week_start] || WeeklyHoursReminder.previous_week_start
-raise ArgumentError, "--week-start must be a Monday." unless week_start.monday?
+      timezone = env_value("TIMEZONE", "Europe/Amsterdam")
+      ENV["TZ"] = timezone
 
-client = WeeklyHoursReminder::SimplicateClient.new(
-  subdomain: ENV.fetch("SIMPLICATE_SUBDOMAIN", ""),
-  api_key: ENV.fetch("SIMPLICATE_API_KEY", ""),
-  api_secret: ENV.fetch("SIMPLICATE_API_SECRET", ""),
-)
+      week_start = options[:week_start] ||
+                   WeeklyHoursReminder.previous_week_start
 
-store = WeeklyHoursReminder::DeliveryStore.new(ENV.fetch("DATABASE_PATH", "var/reminders.sqlite3"))
-send_reminders = ENV.fetch("SEND_REMINDERS", "false") == "true"
-employee_ids = ENV.fetch("REMINDER_EMPLOYEE_IDS", "").split(",").map(&:strip).reject(&:empty?)
+      unless week_start.monday?
+        raise ConfigurationError,
+              "--week-start moet een maandag zijn."
+      end
 
-mailer = if send_reminders
-  WeeklyHoursReminder::Mailer.new(
-    from: ENV.fetch("REMINDER_FROM", ""),
-    smtp_address: ENV.fetch("SMTP_ADDRESS", ""),
-    smtp_port: Integer(ENV.fetch("SMTP_PORT", "587")),
-    username: ENV.fetch("SMTP_USERNAME", ""),
-    password: ENV.fetch("SMTP_PASSWORD", ""),
-    authentication: ENV.fetch("SMTP_AUTHENTICATION", "plain"),
-    starttls: ENV.fetch("SMTP_STARTTLS", "true") == "true",
-  )
+      send_reminders = boolean_value("SEND_REMINDERS", default: false)
+
+      client = SimplicateClient.new(
+        subdomain: env_value("SIMPLICATE_SUBDOMAIN"),
+        api_key: env_value("SIMPLICATE_API_KEY"),
+        api_secret: env_value("SIMPLICATE_API_SECRET")
+      )
+
+      store = nil
+      mailer = nil
+
+      begin
+        if send_reminders
+          store = DeliveryStore.new(
+            env_value("DATABASE_PATH", "var/reminders.sqlite3")
+          )
+
+          mailer = Mailer.new(
+            from: env_value("REMINDER_FROM"),
+            smtp_address: env_value("SMTP_ADDRESS"),
+            smtp_port: integer_value("SMTP_PORT", default: 587),
+            username: env_value("SMTP_USERNAME"),
+            password: env_value("SMTP_PASSWORD"),
+            authentication: env_value("SMTP_AUTHENTICATION", "plain"),
+            starttls: boolean_value("SMTP_STARTTLS", default: true)
+          )
+        end
+
+        employee_ids = env_value("REMINDER_EMPLOYEE_IDS")
+                         .split(",")
+                         .map(&:strip)
+                         .reject(&:empty?)
+
+        runner = Runner.new(
+          client: client,
+          store: store,
+          mailer: mailer,
+          send_reminders: send_reminders,
+          employee_ids: employee_ids,
+          output: @output
+        )
+
+        runner.run(week_start: week_start)
+      ensure
+        store&.close
+      end
+    end
+
+    private
+
+    def parse_options(arguments)
+      options = {}
+
+      parser = OptionParser.new do |opts|
+        opts.banner =
+          "Gebruik: bundle exec ruby bin/send_weekly_reminders [--week-start YYYY-MM-DD]"
+
+        opts.on(
+          "--week-start DATE",
+          "Maandag van de te controleren week"
+        ) do |value|
+          begin
+            options[:week_start] = Date.iso8601(value)
+          rescue Date::Error
+            raise ConfigurationError,
+                  "--week-start moet een geldige datum in YYYY-MM-DD-formaat zijn."
+          end
+        end
+
+        opts.on("-h", "--help", "Toon deze helptekst") do
+          @output.puts(opts)
+          exit(0)
+        end
+      end
+
+      parser.parse!(arguments)
+
+      if arguments.any?
+        raise ConfigurationError,
+              "Onbekende argumenten: #{arguments.join(' ')}"
+      end
+
+      options
+    end
+
+    def env_value(name, default = "")
+      @environment.fetch(name, default).to_s.strip
+    end
+
+    def boolean_value(name, default:)
+      value = env_value(name, default.to_s).downcase
+
+      case value
+      when "true"
+        true
+      when "false"
+        false
+      else
+        raise ConfigurationError,
+              "#{name} moet true of false zijn."
+      end
+    end
+
+    def integer_value(name, default:)
+      Integer(env_value(name, default.to_s))
+    rescue ArgumentError
+      raise ConfigurationError,
+            "#{name} moet een geldig geheel getal zijn."
+    end
+  end
 end
 
 begin
-  WeeklyHoursReminder::Runner.new(
-    client: client,
-    store: store,
-    mailer: mailer,
-    send_reminders: send_reminders,
-    employee_ids: employee_ids,
-  ).run(week_start: week_start)
-ensure
-  store.close
+  WeeklyHoursReminder::Command.new.run(ARGV)
+rescue WeeklyHoursReminder::ConfigurationError,
+       WeeklyHoursReminder::SimplicateError,
+       ArgumentError,
+       OptionParser::ParseError => error
+  warn "FOUT: #{error.message}"
+  exit 1
+rescue StandardError => error
+  warn "ONVERWACHTE FOUT: #{error.class}: #{error.message}"
+  exit 1
 end
