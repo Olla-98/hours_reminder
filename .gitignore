@@ -1,5 +1,24 @@
+# Environment variables and secrets
 .env
 .env.*
 !.env.example
+
+# Runtime data
 /var/
+/log/
+/tmp/
+/coverage/
+
+# Bundler
 /vendor/bundle/
+/.bundle/
+
+# Ruby
+*.gem
+
+# Editors and operating systems
+.DS_Store
+.idea/
+.vscode/
+*.swp
+*.swo
