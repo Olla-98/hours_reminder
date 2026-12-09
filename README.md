@@ -30,12 +30,17 @@ een vast schema worden ingepland.
   De API is rate-limited; deze app wacht minimaal 1,05 seconde tussen requests.
 
 De urenstatus wordt opgehaald met `q[start_date]`, `q[end_date]` en
-`q[employee_id]`. Simplicate retourneert statussen per datum, waaronder
-`submitted`, `yet_to_turn_in`, `no_hours` en `no_registrations`. De week geldt
-als ingediend wanneer alle dagen `submitted` of geen uren geregistreerd
-hebben. Ontbrekende e-mailadressen worden overgeslagen en als waarschuwing
-gemeld. Bij ontbrekende of onbekende statusgegevens stopt de controle; er
-worden dan geen herinneringen verstuurd op basis van onduidelijke gegevens.
+`q[employee_id]`. De applicatie accepteert alleen de statussen `submitted`,
+`yet_to_turn_in`, `no_hours` en `no_registrations`. `no_registrations` wordt
+voor de weekcontrole behandeld als `no_hours`; een week wordt alleen als
+compleet beschouwd wanneer alle zeven dagstatussen `submitted`, `no_hours` of
+`no_registrations` zijn. Per medewerker moet de API precies één statusregel
+voor elk van de zeven dagen in de aangevraagde week teruggeven, met de juiste
+medewerker-ID. Ontbrekende, dubbele, ongeldige of buiten de week vallende
+regels stoppen de controle.
+
+Een medewerker zonder geldig e-mailadres wordt wel op uren gecontroleerd.
+Alleen het versturen van diens e-mail wordt overgeslagen en gemeld.
 
 ## Lokaal instellen en veilig testen
 
@@ -60,13 +65,13 @@ Voer een controle uit voor de vorige week. `SEND_REMINDERS=false` (de
 standaard) betekent dat e-mails alleen worden getoond als dry-run:
 
 ```sh
-bundle exec ruby bin/send_weekly_reminders
+SEND_REMINDERS=false bundle exec ruby bin/send_weekly_reminders
 ```
 
 Je kunt een specifieke week controleren door de maandagdatum op te geven:
 
 ```sh
-bundle exec ruby bin/send_weekly_reminders --week-start 2026-11-02
+SEND_REMINDERS=false bundle exec ruby bin/send_weekly_reminders --week-start 2026-11-02
 ```
 
 E-mail staat standaard uit. Voor een gecontroleerde verzendtest zet je
@@ -78,17 +83,53 @@ beïnvloedt. Voor normaal gebruik laat je `REMINDER_EMPLOYEE_IDS` leeg; dan
 worden alle medewerkers met een ontbrekende indiening gemaild. De database
 voorkomt dubbele herinneringen per medewerker en week.
 
-## Wekelijks automatisch uitvoeren
+## Wekelijks automatisch uitvoeren op macOS
 
-Plan het commando op de server of in de taakplanner van de hostingomgeving op
-de eerste werkdag ná de interne deadline. Bijvoorbeeld: als de deadline
-maandagochtend is, plan het dan maandag om 10:00 uur in de tijdzone
-`Europe/Amsterdam`. De daadwerkelijke deadline en het tijdstip zijn
-bedrijfsafspraken; deze repository kan die niet voor jullie bepalen.
+Er staat een LaunchAgent-template in
+`config/launchd/com.olla98.hours-reminder.plist`. Het voorbeeld voert de
+controle iedere maandag om 08:30 uur uit in `Europe/Amsterdam`, in de
+ingelogde gebruikerssessie. Pas de tijd aan als de afgesproken deadline
+anders is.
 
-De scheduler moet `bundle exec ruby /pad/naar/hours_reminder/bin/send_weekly_reminders`
-uitvoeren vanuit deze map, met dezelfde `.env`/secret-variabelen en een
-persistent beschrijfbare `DATABASE_PATH`.
+Daarnaast probeert de taak iedere 15 minuten opnieuw of er nog een controle
+nodig is. Een maandagcontrole wordt bij een succesvolle API-controle als
+afgerond opgeslagen in de database. Latere pogingen voor dezelfde week worden
+dus niet uitgevoerd en dezelfde herinnering wordt niet opnieuw verstuurd.
+Bij tijdelijk geen netwerk, Simplicate-fout of andere uitvoerfout wordt de
+week niet als afgerond gemarkeerd en probeert de taak het later opnieuw.
+
+1. Voer eerst handmatig een dry-run uit en controleer de ontvangers.
+2. Voer de volgende commando's uit vanuit de repositoryhoofdmap. Maak de
+   LaunchAgents-map aan en kopieer de plist:
+
+   ```sh
+   mkdir -p "$HOME/Library/LaunchAgents"
+   cp config/launchd/com.olla98.hours-reminder.plist "$HOME/Library/LaunchAgents/"
+   /usr/libexec/PlistBuddy -c "Set :WorkingDirectory $PWD" \
+     "$HOME/Library/LaunchAgents/com.olla98.hours-reminder.plist"
+   ```
+
+   Het commando vult het huidige projectpad in de gekopieerde plist in. Het
+   template in de repository blijft daardoor overdraagbaar.
+3. Controleer het bestand en laad de taak:
+
+   ```sh
+   plutil -lint "$HOME/Library/LaunchAgents/com.olla98.hours-reminder.plist"
+   launchctl bootstrap "gui/$(id -u)" "$HOME/Library/LaunchAgents/com.olla98.hours-reminder.plist"
+   ```
+
+De taak gebruikt dezelfde `.env` en persistente `DATABASE_PATH` als de
+handmatige uitvoering. E-mail blijft uit tenzij `SEND_REMINDERS=true` is
+ingesteld. De logbestanden staan standaard in `/tmp/`. Een LaunchAgent draait
+alleen wanneer de gebruiker is ingelogd. Op een server moet de beheerder een
+equivalente scheduler configureren die hetzelfde commando vanuit deze map
+start.
+
+De taak kan worden uitgeschakeld met:
+
+```sh
+launchctl bootout "gui/$(id -u)" "$HOME/Library/LaunchAgents/com.olla98.hours-reminder.plist"
+```
 
 ## Tests
 
