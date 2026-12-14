@@ -6,6 +6,7 @@ require_relative "../lib/weekly_hours_reminder"
 class WeeklyHoursReminderTest < Minitest::Test
   class FakeClient
     attr_reader :checked_employee_ids
+    attr_reader :checked_dates
 
     def initialize(employees: nil, submitted_ids: ["e1"])
       @employees = employees || [
@@ -14,6 +15,7 @@ class WeeklyHoursReminderTest < Minitest::Test
       ]
       @submitted_ids = submitted_ids
       @checked_employee_ids = []
+      @checked_dates = []
     end
 
     def employees
@@ -22,6 +24,7 @@ class WeeklyHoursReminderTest < Minitest::Test
 
     def submitted?(employee_id:, date:)
       @checked_employee_ids << employee_id
+      @checked_dates << date
       @submitted_ids.include?(employee_id)
     end
   end
@@ -41,10 +44,12 @@ class WeeklyHoursReminderTest < Minitest::Test
   class FakeStore
     attr_reader :claims
     attr_reader :closed
+    attr_reader :completed_weeks
 
-    def initialize
+    def initialize(completed_weeks: [])
       @claims = []
       @closed = false
+      @completed_weeks = completed_weeks.dup
     end
 
     class FailingDatabase
@@ -76,9 +81,15 @@ class WeeklyHoursReminderTest < Minitest::Test
     def mark_sent(**); end
     def release(**); end
     def control_completed?(_week_start)
-      false
+      @completed_weeks.include?(_week_start)
     end
-    def mark_control_completed(_week_start, **); end
+    def earliest_completed_week
+      value = @completed_weeks.min
+      value && Date.iso8601(value)
+    end
+    def mark_control_completed(week_start, **)
+      @completed_weeks << week_start unless control_completed?(week_start)
+    end
 
     def close
       @closed = true
@@ -199,6 +210,35 @@ class WeeklyHoursReminderTest < Minitest::Test
     ensure
       store&.close
     end
+  end
+
+  def test_command_catches_up_uncompleted_weeks_and_skips_completed_weeks
+    store = FakeStore.new(completed_weeks: ["2026-11-16"])
+    client = FakeClient.new(submitted_ids: %w[e1 e2])
+    command = WeeklyHoursReminder::Command.new(
+      environment: valid_environment(
+        "SEND_REMINDERS" => "true",
+        "REMINDER_FROM" => "hours@example.com",
+        "SMTP_ADDRESS" => "smtp.example.com",
+      ),
+      output: StringIO.new,
+      client_factory: ->(_configuration) { client },
+      store_factory: ->(_path) { store },
+      mailer_factory: ->(_configuration) { FakeMailer.new },
+      today: -> { Date.new(2026, 12, 14) },
+    )
+
+    command.run([])
+
+    assert_equal(
+      [Date.new(2026, 11, 23), Date.new(2026, 11, 30), Date.new(2026, 12, 7)],
+      client.checked_dates.uniq,
+    )
+    assert_equal 4, store.completed_weeks.length
+    command.run([])
+    assert_equal 3, client.checked_dates.uniq.length
+  ensure
+    store&.close
   end
 
   def test_simplicate_submission_status_uses_employee_and_week_date
@@ -409,6 +449,7 @@ class WeeklyHoursReminderTest < Minitest::Test
 
     assert_equal 0, command.run(["--help"])
     assert_includes output.string, "--week-start DATE"
+    assert_includes output.string, "--from-week-start DATE"
   end
 
   def test_mailer_sends_reminder_to_employee_using_starttls

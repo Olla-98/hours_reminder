@@ -6,9 +6,10 @@
   <string>com.olla98.hours-reminder</string>
   <key>ProgramArguments</key>
   <array>
-    <string>/bin/zsh</string>
-    <string>-lc</string>
-    <string>bundle exec ruby bin/send_weekly_reminders</string>
+    <string>/opt/homebrew/opt/ruby/bin/bundle</string>
+    <string>exec</string>
+    <string>/opt/homebrew/opt/ruby/bin/ruby</string>
+    <string>bin/send_weekly_reminders</string>
   </array>
   <key>WorkingDirectory</key>
   <string>/Users/olaal-sattouf/hours_reminder</string>

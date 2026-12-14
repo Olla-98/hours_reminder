@@ -92,11 +92,25 @@ ingelogde gebruikerssessie. Pas de tijd aan als de afgesproken deadline
 anders is.
 
 Daarnaast probeert de taak iedere 15 minuten opnieuw of er nog een controle
-nodig is. Een maandagcontrole wordt bij een succesvolle API-controle als
-afgerond opgeslagen in de database. Latere pogingen voor dezelfde week worden
-dus niet uitgevoerd en dezelfde herinnering wordt niet opnieuw verstuurd.
-Bij tijdelijk geen netwerk, Simplicate-fout of andere uitvoerfout wordt de
-week niet als afgerond gemarkeerd en probeert de taak het later opnieuw.
+nodig is. Na een succesvolle controle wordt de week in de database opgeslagen.
+Latere pogingen slaan afgeronde weken over en halen openstaande weken
+chronologisch in. Per medewerker en week voorkomt de database dubbele
+herinneringen. Bij tijdelijk geen netwerk, Simplicate-fout of andere
+uitvoerfout wordt de week niet als afgerond gemarkeerd en probeert de taak het
+later opnieuw.
+
+Bij de allereerste installatie weet de app niet hoe ver terug hij moet
+controleren. Geef daarom eenmalig de oudste gemiste maandag op; de app
+controleert die week tot en met de vorige volledige week en slaat succesvolle
+controles op:
+
+```sh
+SEND_REMINDERS=true bundle exec ruby bin/send_weekly_reminders --from-week-start 2026-11-02
+```
+
+Dit kan meerdere echte herinneringen versturen. Controleer eerst de datum en
+ontvangers. Daarna haalt de LaunchAgent gemiste weken automatisch in vanaf de
+opgeslagen controlehistorie.
 
 1. Voer eerst handmatig een dry-run uit en controleer de ontvangers.
 2. Voer de volgende commando's uit vanuit de repositoryhoofdmap. Maak de

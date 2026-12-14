@@ -354,6 +354,11 @@ module WeeklyHoursReminder
       !row.nil?
     end
 
+    def earliest_completed_week
+      row = @database.get_first_row("SELECT MIN(week_start) FROM completed_week_controls")
+      row&.first&.then { |value| value && Date.iso8601(value) }
+    end
+
     def mark_control_completed(week_start, now: Time.now.utc)
       @database.execute(
         <<~SQL,
@@ -524,9 +529,10 @@ module WeeklyHoursReminder
 
   class Command
     def initialize(environment: ENV, output: $stdout, client_factory: nil,
-                   store_factory: nil, mailer_factory: nil)
+                   store_factory: nil, mailer_factory: nil, today: -> { Date.today })
       @environment = environment
       @output = output
+      @today = today
       @client_factory = client_factory || lambda do |configuration|
         SimplicateClient.new(
           subdomain: configuration.subdomain,
@@ -558,9 +564,17 @@ module WeeklyHoursReminder
 
       begin
         ENV["TZ"] = configuration.timezone
-        week_start = options[:week_start] || WeeklyHoursReminder.previous_week_start
-        unless week_start.monday?
-          raise ConfigurationError, "--week-start moet een maandag zijn."
+        target_week_start = options[:week_start] ||
+                            WeeklyHoursReminder.previous_week_start(@today.call)
+        if options[:from_week_start] && options[:week_start]
+          raise ConfigurationError, "Gebruik --week-start of --from-week-start, niet allebei."
+        end
+
+        [target_week_start, options[:from_week_start]].compact.each do |week_start|
+          unless week_start.monday?
+            option = week_start == options[:from_week_start] ? "--from-week-start" : "--week-start"
+            raise ConfigurationError, "#{option} moet een maandag zijn."
+          end
         end
 
         client = @client_factory.call(configuration)
@@ -568,24 +582,40 @@ module WeeklyHoursReminder
         if configuration.send_reminders
           store = @store_factory.call(configuration.database_path)
           mailer = @mailer_factory.call(configuration)
-
-          if store.control_completed?(week_start.iso8601)
-            @output.puts("Week #{week_start}–#{week_start + 6}: controle is al succesvol uitgevoerd.")
-            return 0
-          end
         end
 
-        result = Runner.new(
+        first_week_start = if options[:week_start]
+                             options[:week_start]
+                           else
+                             options[:from_week_start] ||
+                               store&.earliest_completed_week ||
+                               target_week_start
+                           end
+        if first_week_start > target_week_start
+          @output.puts("Er zijn geen volledige weken om te controleren.")
+          return 0
+        end
+
+        runner = Runner.new(
           client: client,
           store: store,
           mailer: mailer,
           send_reminders: configuration.send_reminders,
           employee_ids: configuration.employee_ids,
           output: @output,
-        ).run(week_start: week_start)
-
-        store&.mark_control_completed(week_start.iso8601)
-        result
+        )
+        total_late = 0
+        week_start = first_week_start
+        while week_start <= target_week_start
+          if store&.control_completed?(week_start.iso8601)
+            @output.puts("Week #{week_start}–#{week_start + 6}: controle is al succesvol uitgevoerd.")
+          else
+            total_late += runner.run(week_start: week_start)
+            store&.mark_control_completed(week_start.iso8601)
+          end
+          week_start += 7
+        end
+        total_late
       ensure
         begin
           store&.close
@@ -603,16 +633,10 @@ module WeeklyHoursReminder
         opts.banner =
           "Gebruik: bundle exec ruby bin/send_weekly_reminders [--week-start YYYY-MM-DD]"
         opts.on("--week-start DATE", "Maandag van de te controleren week") do |value|
-          unless value.match?(/\A\d{4}-\d{2}-\d{2}\z/)
-            raise ConfigurationError,
-                  "--week-start moet een geldige datum in YYYY-MM-DD-formaat zijn."
-          end
-          begin
-            options[:week_start] = Date.iso8601(value)
-          rescue Date::Error
-            raise ConfigurationError,
-                  "--week-start moet een geldige datum in YYYY-MM-DD-formaat zijn."
-          end
+          options[:week_start] = parse_week_start(value, "--week-start")
+        end
+        opts.on("--from-week-start DATE", "Eerste maandag voor een eenmalige inhaalcontrole") do |value|
+          options[:from_week_start] = parse_week_start(value, "--from-week-start")
         end
         opts.on("-h", "--help", "Toon deze helptekst") do
           @output.puts(opts)
@@ -628,6 +652,16 @@ module WeeklyHoursReminder
       return :help if options.delete(:help)
 
       options
+    end
+
+    def parse_week_start(value, option)
+      unless value.match?(/\A\d{4}-\d{2}-\d{2}\z/)
+        raise ConfigurationError, "#{option} moet een geldige datum in YYYY-MM-DD-formaat zijn."
+      end
+
+      Date.iso8601(value)
+    rescue Date::Error
+      raise ConfigurationError, "#{option} moet een geldige datum in YYYY-MM-DD-formaat zijn."
     end
   end
 
