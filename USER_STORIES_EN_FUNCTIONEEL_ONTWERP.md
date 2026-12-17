@@ -50,8 +50,25 @@ worden gesignaleerd zonder iedere medewerker handmatig te controleren.
 
 Acceptatiecriteria:
 
-- Standaard controleert de applicatie de vorige kalenderweek, van maandag tot
-  en met zondag.
+- De command-line taak controleert standaard de vorige kalenderweek, van
+  maandag tot en met zondag. Na de eerste dashboardaanmelding controleert het
+  dashboard de actuele week.
+- In het dashboard kan een willekeurige kalenderdatum worden gekozen. De app
+  toont de bijbehorende maandag-zondagweek; alleen **Controle uitvoeren**
+  haalt hiervoor live statusgegevens op.
+- Dashboardresultaten worden per week in SQLite bewaard. Pagina verversen of
+  een andere datum kiezen start geen Simplicate-aanvraag. Alleen de eerste
+  aanmelding en expliciete controleacties halen live statusgegevens op.
+- Dezelfde kalenderkeuze ondersteunt één datum of een begin- en einddatum.
+  Een enkele datum controleert de maandag-zondagweek; een periode controleert
+  iedere week die de gekozen datums raakt.
+- Openstaande uren voor een periode verschijnen direct onder het
+  periodeoverzicht, per medewerker en week. De bestaande testmodus blijft ook
+  bij een periode actief; buiten testmodus wordt per open medewerker/week een
+  herinnering verstuurd.
+- Dashboardcontroles draaien op de achtergrond; de interface blijft
+  beschikbaar en toont voortgang. De pagina ververst alleen zolang een
+  controle loopt, zonder nieuwe API-aanvragen te starten.
 - De week kan voor een handmatige controle of test worden opgegeven met
   `--week-start` en een maandagdatum.
 - Een medewerker met ingediende uren wordt niet als ontvanger geselecteerd.
@@ -127,8 +144,8 @@ Acceptatiecriteria:
 
 - De applicatie kan als command-line taak worden gestart.
 - Op macOS kan een LaunchAgent-template dezelfde taak iedere maandag om 08:30
-  starten in `Europe/Amsterdam`; de functioneel eigenaar past het tijdstip aan
-  de afgesproken deadline aan.
+  starten in `Europe/Amsterdam`. Vanuit het dashboard kan de beheerder de
+  weekdag en tijd aanpassen; de LaunchAgent wordt daarna direct herladen.
 - Op een server kan de beheerder een equivalente scheduler gebruiken die het
   commando vanuit de applicatiemap start.
 - De taak gebruikt bij iedere uitvoering dezelfde persistente database en

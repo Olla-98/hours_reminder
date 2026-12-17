@@ -452,9 +452,31 @@ module WeeklyHoursReminder
 
         Alvast bedankt.
       TEXT
+      deliver_message(to: employee.email, subject: subject, body: body)
+    end
+
+    def deliver_login_code(employee:, code:)
+      body = <<~TEXT
+        Beste #{employee.name},
+
+        Je eenmalige inlogcode voor Hours Reminder is: #{code}
+
+        De code is 10 minuten geldig. Deel deze code met niemand.
+        Heb je deze code niet aangevraagd? Dan kun je dit bericht negeren.
+      TEXT
+      deliver_message(
+        to: employee.email,
+        subject: "Eenmalige inlogcode voor Hours Reminder",
+        body: body,
+      )
+    end
+
+    private
+
+    def deliver_message(to:, subject:, body:)
       message = [
         "From: #{@from}",
-        "To: #{employee.email}",
+        "To: #{to}",
         "Subject: #{subject}",
         "Date: #{Time.now.rfc2822}",
         "MIME-Version: 1.0",
@@ -468,7 +490,7 @@ module WeeklyHoursReminder
       username = @username.empty? ? nil : @username
       password = @password.empty? ? nil : @password
       smtp.start("localhost", username, password, @authentication.to_sym) do |connection|
-        connection.send_message(message, @from, employee.email)
+        connection.send_message(message, @from, to)
       end
     end
   end
@@ -499,31 +521,45 @@ module WeeklyHoursReminder
       late = employees.reject { |employee| @client.submitted?(employee_id: employee.id, date: week_start) }
       @output.puts("Week #{week_start}–#{week_end}: #{late.length} medewerker(s) missen de indiening.")
 
-      late.each do |employee|
+      process_missing(employees: late, week_start: week_start)
+      late.length
+    end
+
+    def process_missing(employees:, week_start:)
+      results = { dry_run: 0, sent: 0, missing_email: 0, already_processed: 0 }
+      week_end = week_start + 6
+
+      employees.each do |employee|
         unless @send_reminders
           email = employee.email || "geen geldig e-mailadres"
           @output.puts("DRY RUN: #{employee.name} <#{email}>")
+          results[:dry_run] += 1
           next
         end
 
         unless employee.email && SimplicateClient::EMAIL_PATTERN.match?(employee.email)
           @output.puts("OVERGESLAGEN: medewerker #{employee.id} heeft geen geldig e-mailadres.")
+          results[:missing_email] += 1
           next
         end
 
-        next unless @store.claim(employee_id: employee.id, week_start: week_start.iso8601)
+        unless @store.claim(employee_id: employee.id, week_start: week_start.iso8601)
+          results[:already_processed] += 1
+          next
+        end
 
         begin
           @mailer.deliver(employee: employee, week_start: week_start, week_end: week_end)
           @store.mark_sent(employee_id: employee.id, week_start: week_start.iso8601)
           @output.puts("Herinnering verstuurd naar medewerker #{employee.id}.")
+          results[:sent] += 1
         rescue StandardError
           @store.release(employee_id: employee.id, week_start: week_start.iso8601)
           raise
         end
       end
 
-      late.length
+      results
     end
   end
 

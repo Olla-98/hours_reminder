@@ -22,8 +22,6 @@
     <key>Minute</key>
     <integer>30</integer>
   </dict>
-  <key>StartInterval</key>
-  <integer>900</integer>
   <key>ThrottleInterval</key>
   <integer>60</integer>
   <key>EnvironmentVariables</key>

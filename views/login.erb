@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="nl">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Aanmelden · Hours Reminder</title>
+    <link rel="stylesheet" href="/dashboard.css">
+  </head>
+  <body class="login-page">
+    <header class="topbar login-topbar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"></circle><path d="M12 7v5l3.5 2"></path></svg>
+        </div>
+        <div>
+          <strong>Hours Reminder</strong>
+          <span>Weekly hours management</span>
+        </div>
+      </div>
+    </header>
+    <main class="login-main">
+      <section class="card login-card">
+        <div class="login-eyebrow">HOURS REMINDER</div>
+        <h1>Aanmelden</h1>
+        <p class="login-intro">Vul je zakelijke e-mailadres in. Je ontvangt een code om verder te gaan.</p>
+        <% if error_message %><div class="notice notice-error"><%= h(error_message) %></div><% end %>
+        <% if notice_message %><div class="notice notice-success"><%= h(notice_message) %></div><% end %>
+
+        <form action="/login" method="post" class="login-form">
+          <input type="hidden" name="csrf_token" value="<%= h(csrf_token) %>">
+          <label for="email">Zakelijk e-mailadres</label>
+          <input class="login-input" id="email" name="email" type="email" value="<%= h(email) %>" placeholder="naam@bedrijf.nl" autocomplete="email" required>
+          <button class="login-submit" type="submit">Verstuur inlogcode</button>
+        </form>
+
+        <% if show_code %>
+          <form action="/verify" method="post" class="login-form verify-form">
+            <input type="hidden" name="csrf_token" value="<%= h(csrf_token) %>">
+            <label for="code">Verificatiecode</label>
+            <input class="login-input login-code-input" id="code" name="code" type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" placeholder="000000" autocomplete="one-time-code" required>
+            <p class="code-hint">De code is 10 minuten geldig. Kijk ook in je spammap.</p>
+            <button class="login-submit" type="submit">Bevestig code</button>
+          </form>
+        <% end %>
+        <p class="login-access-note">Gebruik het werkadres dat bij jouw medewerker in Simplicate staat.</p>
+      </section>
+    </main>
+  </body>
+</html>

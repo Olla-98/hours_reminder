@@ -91,13 +91,11 @@ controle iedere maandag om 08:30 uur uit in `Europe/Amsterdam`, in de
 ingelogde gebruikerssessie. Pas de tijd aan als de afgesproken deadline
 anders is.
 
-Daarnaast probeert de taak iedere 15 minuten opnieuw of er nog een controle
-nodig is. Na een succesvolle controle wordt de week in de database opgeslagen.
-Latere pogingen slaan afgeronde weken over en halen openstaande weken
-chronologisch in. Per medewerker en week voorkomt de database dubbele
-herinneringen. Bij tijdelijk geen netwerk, Simplicate-fout of andere
-uitvoerfout wordt de week niet als afgerond gemarkeerd en probeert de taak het
-later opnieuw.
+Na een succesvolle controle wordt de week in de database opgeslagen. Latere
+controles slaan afgeronde weken over en halen openstaande weken chronologisch
+in. Per medewerker en week voorkomt de database dubbele herinneringen. Bij
+een fout wordt de week niet als afgerond gemarkeerd; start de controle
+handmatig opnieuw of wacht tot de volgende geplande uitvoering.
 
 Bij de allereerste installatie weet de app niet hoe ver terug hij moet
 controleren. Geef daarom eenmalig de oudste gemiste maandag op; de app
@@ -148,5 +146,76 @@ launchctl bootout "gui/$(id -u)" "$HOME/Library/LaunchAgents/com.olla98.hours-re
 ## Tests
 
 ```sh
-bundle exec ruby -Itest test/weekly_hours_reminder_test.rb
+bundle exec ruby -Itest -e 'Dir["test/*_test.rb"].each { |file| require_relative file }'
 ```
+
+## Lokaal dashboard
+
+Na `bundle install` kan het dashboard lokaal worden gestart:
+
+```sh
+bundle exec ruby bin/dashboard
+```
+
+Open daarna [http://127.0.0.1:4567](http://127.0.0.1:4567). Het dashboard
+toont na de eerste aanmelding de actuele week en start de live controle op de
+achtergrond. De pagina zelf opent direct; vanwege Simplicate's rate-limit kan
+de controle langer duren. Het dashboard toont de voortgang.
+
+Een gewone paginaverversing en het kiezen/bekijken van een andere week doen
+geen Simplicate-aanvraag. De laatst opgehaalde resultaten worden per week in
+SQLite bewaard. Alleen de eerste aanmelding en een klik op **Controle
+uitvoeren** halen nieuwe weekstatussen op. De medewerkerslijst die tijdens de
+code-aanvraag is opgehaald, wordt voor de eerste controle na aanmelden
+hergebruikt. Een expliciete week- of periodecontrole haalt ook een actuele
+medewerkerslijst op.
+
+Gebruik de kalenderknop in **Weekoverzicht**: kies één datum voor de
+bijbehorende maandag-zondagweek, of kies een begin- en einddatum voor meerdere
+weken. Dezelfde **Controle uitvoeren**-knop voert beide controles uit.
+Openstaande uren voor een periode verschijnen in dezelfde resultatenlijst,
+per medewerker en week.
+
+**Testmodus (geen e-mails versturen)** staat standaard aan en geldt ook voor
+een periode. Zet deze uit om per medewerker en open week een herinnering te
+versturen; de app vraagt dan eerst om bevestiging en vereist een geldige
+SMTP-configuratie. Iedere e-mail noemt de week waarop die betrekking heeft.
+SQLite voorkomt dubbele herinneringen per medewerker en week.
+
+De controle draait op de achtergrond; de pagina wordt alleen bijgewerkt zolang
+die controle actief is. Dit bijwerken leest lokale resultaten en roept
+Simplicate niet opnieuw aan.
+
+De knop **Planning opslaan** past de dag en tijd in de geïnstalleerde macOS LaunchAgent
+aan en herlaadt de taak direct. De LaunchAgent moet hiervoor eerst zijn
+geïnstalleerd volgens de stappen hierboven.
+
+Het dashboard bindt standaard alleen aan localhost; wijzig
+`DASHBOARD_HOST` niet naar een publiek adres zonder eerst
+toegangsbeveiliging in te stellen. De host en poort kunnen met `DASHBOARD_HOST`
+en `DASHBOARD_PORT` worden aangepast.
+
+### Dashboardaanmelding
+
+Iedereen met een werkmailadres dat als medewerker in Simplicate staat kan een
+eenmalige code aanvragen. De code wordt via de ingestelde SMTP-server naar dat
+adres gestuurd en verloopt na 10 minuten; een dashboardaanmelding verloopt na
+8 uur. Alleen adressen die daadwerkelijk bij een medewerker in Simplicate
+staan, krijgen een code. Er is geen beheerdersallowlist nodig.
+
+**Tijdelijke toegangsbeperking:** iedere geverifieerde medewerker kan het
+volledige overzicht van medewerkers, e-mailadressen en urenstatussen zien.
+Gebruik dit daarom alleen lokaal of in een vertrouwde omgeving totdat
+beheerder- en medewerkersrechten apart zijn ingericht.
+
+De dashboard maakt bij de eerste start automatisch een lokale geheime sleutel
+aan in `var/dashboard_session_secret`, zodat sessies serverherstarts overleven.
+Voor meerdere serverprocessen stel je dezelfde `DASHBOARD_SESSION_SECRET` in
+op ieder proces, gegenereerd met:
+
+```sh
+ruby -rsecurerandom -e 'puts SecureRandom.hex(64)'
+```
+
+Bij toegang via HTTPS zet je `DASHBOARD_COOKIE_SECURE=true`. Stel de dashboard
+nooit publiek beschikbaar via onbeveiligd HTTP.

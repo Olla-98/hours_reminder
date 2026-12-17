@@ -477,6 +477,28 @@ class WeeklyHoursReminderTest < Minitest::Test
     assert smtp.starttls_enabled
   end
 
+  def test_mailer_sends_one_time_login_code
+    smtp = FakeSmtp.new
+    mailer = WeeklyHoursReminder::Mailer.new(
+      from: "hours@example.com",
+      smtp_address: "smtp.example.com",
+      smtp_port: 587,
+      username: "user",
+      password: "password",
+      authentication: "plain",
+      starttls: true,
+      smtp_factory: ->(_address, _port) { smtp },
+    )
+    employee = WeeklyHoursReminder::Employee.new(id: "e2", name: "Lin", email: "lin@example.com")
+
+    mailer.deliver_login_code(employee: employee, code: "123456")
+
+    assert_equal "lin@example.com", smtp.recipients
+    assert_includes smtp.message, "Subject: Eenmalige inlogcode voor Hours Reminder"
+    assert_includes smtp.message, "123456"
+    assert_includes smtp.message, "10 minuten geldig"
+  end
+
   private
 
   def submission_records(employee_id: "e1", week_start: Date.new(2026, 11, 2), status: "no_hours")
