@@ -398,7 +398,14 @@
         }
       });
       <% if (check_job && %w[queued running].include?(check_job[:status])) || (period_job && %w[queued running].include?(period_job[:status])) %>
-        window.setTimeout(function () { window.location.reload(); }, 2000);
+        const refreshDashboardWhenIdle = function () {
+          if (popover.hidden) {
+            window.location.reload();
+            return;
+          }
+          window.setTimeout(refreshDashboardWhenIdle, 2000);
+        };
+        window.setTimeout(refreshDashboardWhenIdle, 2000);
       <% end %>
     </script>
   </body>
