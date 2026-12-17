@@ -1,0 +1,412 @@
+<!doctype html>
+<html lang="nl">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Hours Reminder</title>
+    <link rel="stylesheet" href="/dashboard.css">
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"></circle><path d="M12 7v5l3.5 2"></path></svg>
+        </div>
+        <div>
+          <strong>Hours Reminder</strong>
+          <span>Weekly hours management</span>
+        </div>
+      </div>
+      <div class="header-actions">
+        <% if system_active %>
+          <span class="status-pill"><span></span>Systeem actief</span>
+        <% else %>
+          <span class="status-pill status-inactive"><span></span>Systeem offline</span>
+        <% end %>
+        <span class="current-user"><%= h(current_user && current_user["name"]) %></span>
+        <form action="/logout" method="post">
+          <input type="hidden" name="csrf_token" value="<%= h(csrf_token) %>">
+          <button class="login-button" type="submit">Afmelden</button>
+        </form>
+      </div>
+    </header>
+
+    <main>
+      <% if error_message %><div class="notice notice-error"><%= h(error_message) %></div><% end %>
+      <% if notice_message %><div class="notice notice-success"><%= notice_message %></div><% end %>
+
+      <section class="summary">
+        <div class="date-label"><%= nl_date(Date.today) %></div>
+        <h1>Goedemiddag!</h1>
+        <p>Hier is het overzicht van de urenregistratie.</p>
+      </section>
+
+      <section class="card week-card">
+        <div class="card-heading">
+          <h2><%= period_weeks.length > 1 ? "Periodeoverzicht" : "Weekoverzicht" %></h2>
+          <div class="calendar-picker">
+            <button class="calendar-toggle" id="calendar-toggle" type="button" aria-expanded="false" aria-controls="calendar-popover">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="16" rx="2"></rect><path d="M7.5 3v4M16.5 3v4M3.5 9.5h17"></path></svg>
+              <span id="calendar-label"><%= nl_short_date(range_start) %><%= " – #{nl_short_date(range_end)}" if range_end != range_start %></span>
+            </button>
+            <div class="calendar-popover" id="calendar-popover" hidden>
+              <div class="calendar-toolbar">
+                <button type="button" id="calendar-previous" aria-label="Vorige maand">‹</button>
+                <span id="calendar-month-label"></span>
+                <button type="button" id="calendar-next" aria-label="Volgende maand">›</button>
+              </div>
+              <div class="calendar-months" id="calendar-months"></div>
+              <div class="calendar-footer">
+                <span id="calendar-hint">Kies een dag, of kies daarna een einddag voor een periode.</span>
+                <button type="button" class="calendar-done" id="calendar-done">Gereed</button>
+              </div>
+            </div>
+          </div>
+        </div>
+        <p class="week-period" id="selection-summary">
+          <% if period_weeks.length > 1 %>
+            <%= nl_short_date(range_start) %> t/m <%= nl_short_date(range_end) %> · <%= period_weeks.length %> weken
+          <% else %>
+            <%= nl_date(week_start) %> t/m <%= nl_date(week_end) %>
+          <% end %>
+        </p>
+        <p class="date-help">Klik één dag voor een week, of kies een begin- en einddag voor meerdere weken.</p>
+        <% if check_job && %w[queued running].include?(check_job[:status]) %>
+          <div class="notice notice-progress">Controle bezig: week <%= check_job[:completed] + 1 %> van <%= check_job[:total] %>. Dit kan door de Simplicate-rate-limit even duren.</div>
+        <% elsif check_job && check_job[:status] == "completed" && check_job[:result] %>
+          <div class="notice notice-success"><%= h(check_job[:result]) %></div>
+        <% elsif check_job && check_job[:status] == "failed" %>
+          <div class="notice notice-error"><%= h(check_job[:error]) %></div>
+        <% end %>
+        <% if period_weeks.length > 1 %>
+          <div class="metrics">
+            <article class="metric metric-warning">
+              <div class="metric-icon">!</div>
+              <strong><%= period_rows.length %></strong>
+              <span>Openstaande weekregistraties</span>
+            </article>
+            <article class="metric metric-success">
+              <div class="metric-icon">◎</div>
+              <strong><%= period_rows.map { |row| row[:employee].id }.uniq.length %></strong>
+              <span>Medewerkers met open uren</span>
+            </article>
+          </div>
+        <% else %>
+          <div class="metrics">
+            <article class="metric metric-success">
+              <div class="metric-icon">✓</div>
+              <strong><%= submitted_count %></strong>
+              <span>Uren ingediend</span>
+            </article>
+            <article class="metric metric-warning">
+              <div class="metric-icon">!</div>
+              <strong><%= open_employees.length %></strong>
+              <span>Nog niet ingediend</span>
+            </article>
+          </div>
+          <div class="progress-block">
+            <div class="progress-label"><span>Voortgang</span><strong><%= progress %>%</strong></div>
+            <div class="progress-track"><div class="progress-fill" style="width:<%= progress %>%"></div></div>
+            <small><%= submitted_count %> van de <%= total_count %> medewerkers hebben hun uren ingediend.</small>
+          </div>
+        <% end %>
+      </section>
+
+      <% if period_weeks.length <= 1 %>
+      <section class="card last-control">
+        <div class="card-heading">
+          <h2>Laatste controle</h2>
+          <span class="badge <%= latest_control ? "badge-green" : "badge-red" %>"><%= latest_control ? "Voltooid" : "Nog niet uitgevoerd" %></span>
+        </div>
+        <div class="control-row">
+          <div class="control-icon">▣</div>
+          <div>
+            <strong><%= nl_date(week_start) %></strong>
+            <span><%= latest_control ? latest_control.strftime("%H:%M uur · Simplicate") : "Niet beschikbaar" %></span>
+            <small class="auto-check-note">Een verversing van de pagina doet geen Simplicate-controle.</small>
+          </div>
+          <span class="done">✓</span>
+        </div>
+        <div class="summary-row"><span>Gecontroleerd</span><strong><%= total_count %> medewerkers</strong></div>
+        <div class="summary-row"><span>Herinneringen nodig</span><strong><%= open_employees.length %> medewerkers</strong></div>
+      </section>
+      <% end %>
+
+      <section class="card open-card" id="control-panel">
+        <div class="card-heading">
+          <h2><%= period_weeks.length > 1 ? "Openstaande uren in deze periode" : "Openstaande uren" %></h2>
+          <% if period_weeks.length > 1 %>
+            <span class="badge badge-red"><%= period_rows.length %> weken open</span>
+          <% else %>
+            <span class="badge badge-red"><%= open_employees.length %> openstaand</span>
+          <% end %>
+        </div>
+        <div class="employee-list">
+          <% if period_weeks.length > 1 %>
+            <% period_rows.sort_by { |row| [row[:week_start], row[:employee].name.downcase] }.each do |row| %>
+              <article class="employee period-employee">
+                <span class="avatar"><%= h(initials(row[:employee].name)) %></span>
+                <div class="employee-info">
+                  <strong><%= h(row[:employee].name) %></strong>
+                  <span><%= h(row[:employee].email || "Geen geldig e-mailadres") %></span>
+                </div>
+                <span class="period-week-label"><%= nl_short_date(row[:week_start]) %> – <%= nl_short_date(row[:week_start] + 6) %></span>
+              </article>
+            <% end %>
+            <% period_errors.each do |period_error| %>
+              <div class="notice notice-error">Week <%= nl_short_date(period_error[:week_start]) %>: <%= h(period_error[:message]) %></div>
+            <% end %>
+            <% if period_rows.empty? && period_errors.empty? %>
+              <div class="empty-state"><%= period_job && %w[queued running].include?(period_job[:status]) ? "Controle loopt…" : "Geen openstaande uren in deze periode." %></div>
+            <% end %>
+          <% else %>
+            <% open_employees.each do |employee| %>
+              <article class="employee">
+                <span class="avatar"><%= h(initials(employee.name)) %></span>
+                <div class="employee-info"><strong><%= h(employee.name) %></strong><span><%= h(employee.email || "Geen geldig e-mailadres") %></span></div>
+                <span class="badge badge-red">Open</span>
+              </article>
+            <% end %>
+            <% if open_employees.empty? %>
+              <div class="empty-state"><%= latest_control ? "Alle medewerkers hebben hun uren ingediend." : "Nog geen controle uitgevoerd voor deze week." %></div>
+            <% end %>
+          <% end %>
+        </div>
+      </section>
+
+      <section class="card actions-card">
+        <h2>Acties</h2>
+        <p>Controleer de geselecteerde week of periode.</p>
+        <form action="/control" method="post">
+          <input type="hidden" name="csrf_token" value="<%= h(csrf_token) %>">
+          <input type="hidden" name="range_start" id="control-range-start" value="<%= range_start.iso8601 %>">
+          <input type="hidden" name="range_end" id="control-range-end" value="<%= range_end.iso8601 %>">
+          <label class="test-mode"><input type="checkbox" name="test_mode" value="true" <%= "checked" if test_mode %>><span>Testmodus (geen e-mails versturen)</span></label>
+          <p class="send-warning">Zet testmodus uit om e-mails te versturen. Per medewerker en week wordt maximaal één herinnering verzonden.</p>
+          <button class="control-button" type="submit">↻ Controle uitvoeren</button>
+        </form>
+      </section>
+
+      <section class="card planning-card">
+        <div class="card-heading"><h2>Automatische planning</h2><span class="badge <%= schedule[:installed] ? "badge-green" : "badge-red" %>"><%= schedule[:installed] ? "Actief" : "Niet geïnstalleerd" %></span></div>
+        <div class="planning-row">
+          <div class="planning-icon">▣</div>
+          <div><strong>Iedere <%= WeeklyHoursReminder::DashboardSchedule::WEEKDAYS.fetch(schedule[:weekday]) %></strong><span><%= format("%02d:%02d", schedule[:hour], schedule[:minute]) %> · Europe/Amsterdam</span></div>
+        </div>
+        <p>Stel de dag en tijd voor de wekelijkse controle in.</p>
+        <% if schedule_notice %><div class="notice notice-success"><%= h(schedule_notice) %></div><% end %>
+        <% if schedule_error %><div class="notice notice-error"><%= h(schedule_error) %></div><% end %>
+        <form action="/schedule" method="post" class="schedule-form">
+          <input type="hidden" name="csrf_token" value="<%= h(csrf_token) %>">
+          <label>Dag
+            <select name="weekday">
+              <% WeeklyHoursReminder::DashboardSchedule::WEEKDAYS.sort.each do |weekday, day_name| %>
+                <option value="<%= weekday %>" <%= "selected" if weekday == schedule[:weekday] %>><%= day_name %></option>
+              <% end %>
+            </select>
+          </label>
+          <label>Tijd
+            <input type="time" name="time" value="<%= format("%02d:%02d", schedule[:hour], schedule[:minute]) %>" required>
+          </label>
+          <button type="submit" class="schedule-save">Planning opslaan</button>
+        </form>
+      </section>
+    </main>
+    <script>
+      (function () {
+        const toggle = document.getElementById("calendar-toggle");
+        const popover = document.getElementById("calendar-popover");
+        const months = document.getElementById("calendar-months");
+        const monthLabel = document.getElementById("calendar-month-label");
+        const label = document.getElementById("calendar-label");
+        const summary = document.getElementById("selection-summary");
+        const hint = document.getElementById("calendar-hint");
+        const startField = document.getElementById("control-range-start");
+        const endField = document.getElementById("control-range-end");
+        const parseDate = function (value) {
+          const parts = value.split("-").map(Number);
+          return new Date(parts[0], parts[1] - 1, parts[2]);
+        };
+        const isoDate = function (date) {
+          return [
+            date.getFullYear(),
+            String(date.getMonth() + 1).padStart(2, "0"),
+            String(date.getDate()).padStart(2, "0"),
+          ].join("-");
+        };
+        let startDate = parseDate(startField.value);
+        let endDate = parseDate(endField.value);
+        let choosingEnd = false;
+        let previewDate = null;
+        let displayedMonth = new Date(startDate.getFullYear(), startDate.getMonth(), 1);
+        const monday = function (date) {
+          const result = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+          result.setDate(result.getDate() - ((result.getDay() + 6) % 7));
+          return result;
+        };
+        const utcDay = function (date) {
+          return Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / (24 * 60 * 60 * 1000);
+        };
+        const fullDate = function (date) {
+          return new Intl.DateTimeFormat("nl-NL", {
+            weekday: "long",
+            day: "numeric",
+            month: "long",
+            year: "numeric",
+          }).format(date);
+        };
+        const shortDate = function (date) {
+          return new Intl.DateTimeFormat("nl-NL", { day: "numeric", month: "short" }).format(date);
+        };
+        const weeksInRange = function (firstDate, lastDate) {
+          return Math.floor((utcDay(monday(lastDate)) - utcDay(monday(firstDate))) / 7) + 1;
+        };
+        const updateSelection = function () {
+          startField.value = isoDate(startDate);
+          endField.value = isoDate(endDate);
+          const previewEnd = choosingEnd ? (previewDate || startDate) : endDate;
+          const firstDate = startDate < previewEnd ? startDate : previewEnd;
+          const lastDate = startDate < previewEnd ? previewEnd : startDate;
+          const selectedWeeks = weeksInRange(firstDate, lastDate);
+          label.textContent = firstDate.getTime() === lastDate.getTime()
+            ? shortDate(firstDate)
+            : shortDate(firstDate) + " – " + shortDate(lastDate);
+          if (selectedWeeks === 1) {
+            const weekStart = monday(firstDate);
+            const weekEnd = new Date(weekStart);
+            weekEnd.setDate(weekEnd.getDate() + 6);
+            summary.textContent = fullDate(weekStart) + " t/m " + fullDate(weekEnd);
+          } else {
+            summary.textContent = fullDate(firstDate) + " t/m " + fullDate(lastDate) + " · " + selectedWeeks + " weken";
+          }
+          hint.textContent = choosingEnd
+            ? "Einddag kiezen · " + shortDate(firstDate) + " – " + shortDate(lastDate)
+            : "Selectie: " + shortDate(firstDate) + " – " + shortDate(lastDate) + " · " + selectedWeeks + " weken";
+          updateHighlights();
+        };
+        const updateHighlights = function () {
+          const rangeEnd = choosingEnd ? (previewDate || startDate) : endDate;
+          const first = startDate < rangeEnd ? startDate : rangeEnd;
+          const last = startDate < rangeEnd ? rangeEnd : startDate;
+          months.querySelectorAll("[data-date]").forEach(function (button) {
+            const date = parseDate(button.dataset.date);
+            button.classList.toggle("in-range", date >= first && date <= last);
+            button.classList.toggle("range-start", date.getTime() === first.getTime());
+            button.classList.toggle("range-end", date.getTime() === last.getTime());
+            button.classList.toggle("selected-day", date.getTime() === startDate.getTime() && !choosingEnd);
+          });
+        };
+        const renderCalendar = function () {
+          months.replaceChildren();
+          for (let offset = 0; offset < 2; offset += 1) {
+            const month = new Date(displayedMonth.getFullYear(), displayedMonth.getMonth() + offset, 1);
+            if (offset === 0) {
+              monthLabel.textContent = new Intl.DateTimeFormat("nl-NL", { month: "long", year: "numeric" }).format(month);
+            }
+            const panel = document.createElement("section");
+            panel.className = "calendar-month";
+            if (offset === 1) panel.setAttribute("aria-label", "Volgende maand");
+            const weekdays = document.createElement("div");
+            weekdays.className = "calendar-grid calendar-weekdays";
+            ["ma", "di", "wo", "do", "vr", "za", "zo"].forEach(function (day) {
+              const cell = document.createElement("span");
+              cell.textContent = day;
+              weekdays.appendChild(cell);
+            });
+            const days = document.createElement("div");
+            days.className = "calendar-grid";
+            const firstWeekday = (month.getDay() + 6) % 7;
+            for (let blank = 0; blank < firstWeekday; blank += 1) {
+              days.appendChild(document.createElement("span"));
+            }
+            const totalDays = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate();
+            for (let day = 1; day <= totalDays; day += 1) {
+              const date = new Date(month.getFullYear(), month.getMonth(), day);
+              const button = document.createElement("button");
+              button.type = "button";
+              button.className = "calendar-day";
+              button.textContent = String(day);
+              button.dataset.date = isoDate(date);
+              button.setAttribute("aria-label", fullDate(date));
+              button.addEventListener("click", function () {
+                if (!choosingEnd) {
+                  startDate = date;
+                  endDate = date;
+                  choosingEnd = true;
+                } else {
+                  if (date < startDate) {
+                    endDate = startDate;
+                    startDate = date;
+                  } else {
+                    endDate = date;
+                  }
+                  choosingEnd = false;
+                }
+                previewDate = null;
+                updateSelection();
+              });
+              button.addEventListener("mouseenter", function () {
+                if (choosingEnd) {
+                  previewDate = date;
+                  updateSelection();
+                }
+              });
+              days.appendChild(button);
+            }
+            panel.appendChild(weekdays);
+            panel.appendChild(days);
+            months.appendChild(panel);
+          }
+          updateSelection();
+        };
+        const closeCalendar = function () {
+          if (choosingEnd) {
+            endDate = startDate;
+            choosingEnd = false;
+            previewDate = null;
+          }
+          updateSelection();
+          popover.hidden = true;
+          toggle.setAttribute("aria-expanded", "false");
+        };
+        toggle.addEventListener("click", function () {
+          const opening = popover.hidden;
+          popover.hidden = !opening;
+          toggle.setAttribute("aria-expanded", String(opening));
+          if (opening) renderCalendar();
+          else closeCalendar();
+        });
+        document.getElementById("calendar-previous").addEventListener("click", function () {
+          displayedMonth.setMonth(displayedMonth.getMonth() - 1);
+          renderCalendar();
+        });
+        document.getElementById("calendar-next").addEventListener("click", function () {
+          displayedMonth.setMonth(displayedMonth.getMonth() + 1);
+          renderCalendar();
+        });
+        document.getElementById("calendar-done").addEventListener("click", closeCalendar);
+        document.addEventListener("click", function (event) {
+          if (!popover.hidden && !event.target.closest(".calendar-picker")) closeCalendar();
+        });
+        updateSelection();
+      })();
+
+      document.querySelector(".actions-card form").addEventListener("submit", function (event) {
+        if (!this.elements.test_mode.checked &&
+            !window.confirm("Echte herinneringsmails versturen naar medewerkers met openstaande uren?")) {
+          event.preventDefault();
+        }
+      });
+      <% if (check_job && %w[queued running].include?(check_job[:status])) || (period_job && %w[queued running].include?(period_job[:status])) %>
+        const refreshDashboardWhenIdle = function () {
+          if (popover.hidden) {
+            window.location.reload();
+            return;
+          }
+          window.setTimeout(refreshDashboardWhenIdle, 2000);
+        };
+        window.setTimeout(refreshDashboardWhenIdle, 2000);
+      <% end %>
+    </script>
+  </body>
+</html>

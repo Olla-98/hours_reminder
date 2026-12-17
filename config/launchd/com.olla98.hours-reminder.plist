@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.olla98.hours-reminder</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/opt/homebrew/opt/ruby/bin/bundle</string>
+    <string>exec</string>
+    <string>/opt/homebrew/opt/ruby/bin/ruby</string>
+    <string>bin/send_weekly_reminders</string>
+  </array>
+  <key>WorkingDirectory</key>
+  <string>/Users/olaal-sattouf/hours_reminder</string>
+  <key>StartCalendarInterval</key>
+  <dict>
+    <key>Weekday</key>
+    <integer>1</integer>
+    <key>Hour</key>
+    <integer>8</integer>
+    <key>Minute</key>
+    <integer>30</integer>
+  </dict>
+  <key>ThrottleInterval</key>
+  <integer>60</integer>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>TZ</key>
+    <string>Europe/Amsterdam</string>
+  </dict>
+  <key>StandardOutPath</key>
+  <string>/tmp/com.olla98.hours-reminder.out.log</string>
+  <key>StandardErrorPath</key>
+  <string>/tmp/com.olla98.hours-reminder.err.log</string>
+</dict>
+</plist>

@@ -1,0 +1,10 @@
+#!/usr/bin/env ruby
+
+require "bundler/setup"
+require "dotenv/load"
+require_relative "../app/dashboard_app"
+
+port = ENV.fetch("DASHBOARD_PORT", "4567")
+host = ENV.fetch("DASHBOARD_HOST", "127.0.0.1")
+puts "Hours Reminder Dashboard: http://#{host}:#{port}"
+WeeklyHoursReminder::DashboardApp.run!(host: host, port: port.to_i)
